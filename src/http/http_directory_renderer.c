@@ -144,7 +144,7 @@ void http_send_directory_listing(struct bufferevent *bev, const char *fs_path, c
 	}
 
 	size_t body_len = evbuffer_get_length(body);
-	http_send_response_headers(bev, protocol, HTTP_OK, "OK", "text/html; charset=UTF-8", (int)body_len, 0, 0, 0, keep_alive);
+	http_send_response_headers(bev, protocol, HTTP_OK, "OK", "text/html; charset=UTF-8", (int)body_len, 0, 0, 0, keep_alive, NULL);
 	evbuffer_add_buffer(out, body);
 	evbuffer_free(body);
 }
