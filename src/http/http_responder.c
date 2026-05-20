@@ -6,9 +6,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
-void http_send_response_headers(struct bufferevent *bev, char *protocol, int code, char *description, char *content_type, int length, off_t start, off_t end, off_t total_size, int keep_alive)
+void http_send_response_headers(struct bufferevent *bev, char *protocol, int code, char *description, char *content_type, int length, off_t start, off_t end, off_t total_size, int keep_alive, const char *etag)
 {
 	struct evbuffer *output = bufferevent_get_output(bev);
 	if (!output)
@@ -28,6 +29,10 @@ void http_send_response_headers(struct bufferevent *bev, char *protocol, int cod
 	if (length >= 0)
 	{
 		evbuffer_add_printf(output, "Content-Length: %d\r\n", length);
+	}
+	if (etag)
+	{
+		evbuffer_add_printf(output, "ETag: %s\r\n", etag);
 	}
 	evbuffer_add_printf(output, "Connection: %s\r\n", keep_alive ? "keep-alive" : "close");
 	evbuffer_add(output, "\r\n", 2);
@@ -95,4 +100,28 @@ void http_send_error_response(struct bufferevent *bev, const char *protocol, int
 						keep_alive ? "keep-alive" : "close");
 
 	evbuffer_add(output, html, html_len);
+}
+
+void http_send_304_response(struct bufferevent *bev, const char *protocol, int keep_alive, const char *etag)
+{
+	if (!bev)
+		return;
+	struct evbuffer *output = bufferevent_get_output(bev);
+	if (!output)
+		return;
+
+	char date_buf[64];
+	time_t now = time(NULL);
+	struct tm tm_buf;
+	gmtime_r(&now, &tm_buf);
+	strftime(date_buf, sizeof(date_buf), "%a, %d %b %Y %H:%M:%S GMT", &tm_buf);
+
+	evbuffer_add_printf(output,
+		"%s 304 Not Modified\r\n"
+		"Date: %s\r\n"
+		"ETag: %s\r\n"
+		"Connection: %s\r\n"
+		"\r\n",
+		protocol, date_buf, etag,
+		keep_alive ? "keep-alive" : "close");
 }

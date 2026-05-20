@@ -51,3 +51,49 @@
 - **现象**：`localtime()` 返回静态存储指针，当前单线程无问题，未来多线程会出 bug。
 - **方向**：改用 `localtime_r()`。
 
+## 建议新增功能
+
+按价值 / 实现复杂度排序。
+
+**推荐实现顺序**：F3（ETag ✅）→ F10（HEAD）→ F2（文件上传）→ F1（HTTPS）→ F4（Access Log）→ F6（CORS）→ F5（Gzip）→ F7（Basic Auth）→ F9（热重载）→ F8（Web UI）
+
+### F1. HTTPS/TLS 支持
+- **价值**：文件传输涉及内容，中间人可读明文。OpenSSL + libevent `bufferevent_openssl` 集成简单。
+- **方向**：配置加 `ssl_cert` / `ssl_key`；`cb_listener` 中创建 SSL bufferevent；重定向 HTTP → HTTPS（可选）。
+
+### F2. 文件上传（PUT + POST multipart）
+- **价值**：当前只读，功能减半。上传让项目从静态文件服务器变成文件管理服务器。
+- **方向**：路由加 PUT handler，读请求体写入文件；POST multipart 解析稍复杂，可用第三方库。
+
+### ~~F3. ETag / If-None-Match + If-Modified-Since~~ ✅ 已完成
+- **改动**：`src/http/http_router.c:24-53` — `stat()` 后生成 ETag（inode-mtime），检查 `If-None-Match` 和 `If-Modified-Since`，命中则返回 304。
+- **响应**：200/206 响应附加 `ETag` 头；新增 `http_send_304_response`。
+
+### F4. Standard Access Log（combined 格式）
+- **价值**：当前只有定时统计日志，缺少每请求访问日志，不利运维排障。
+- **方向**：在 `http_dispatch_on_read` 末尾追加一行 combined 格式日志（IP、方法、路径、状态码、字节数、User-Agent）。
+
+### F5. Gzip 压缩
+- **价值**：文本文件（HTML/CSS/JS）体积减少 70-80%，传输更快。
+- **方向**：用 zlib `deflate`，对 `Content-Type: text/*` 响应体压缩，调整 Content-Length + 加 `Content-Encoding: gzip`。
+
+### F6. CORS 头支持
+- **价值**：浏览器跨域请求文件时被同源策略阻止，前端无法 fetch 本服务器。
+- **方向**：配置加 `allow_origin` 字段，响应加 `Access-Control-Allow-Origin` 头。
+
+### F7. Basic Auth
+- **价值**：文件服务器通常需要基础访问保护。
+- **方向**：配置加 `auth_user` / `auth_password`；检查 `Authorization: Basic` 头，未认证返回 401。
+
+### F8. 管理 Web UI
+- **价值**：如果加了上传/删除，需要一个操作界面。
+- **方向**：静态 HTML + JS 调用后端 API；目录列表页面增加上传和删除按钮。
+
+### F9. 配置热重载（SIGHUP）
+- **价值**：改端口、根目录等需重启进程，中断服务。
+- **方向**：SIGHUP handler 重新加载配置、重建 listener。
+
+### F10. HEAD 请求支持
+- **价值**：RFC 7231 要求，监控工具依赖。
+- **方向**：路由加 HEAD handler，逻辑同 GET 但不发送 body。
+

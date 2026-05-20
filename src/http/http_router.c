@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "http/http_router.h"
 #include "http/http_directory_renderer.h"
 #include "http/http_error.h"
@@ -6,6 +7,7 @@
 #include "util/file_mime.h"
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 
 typedef void (*http_method_handler_t)(const char *fs_path, const char *url_path, char *protocol, struct bufferevent *bev, http_request_t *req);
 
@@ -19,6 +21,36 @@ static void handle_get_request(const char *fs_path, const char *url_path, char *
 	}
 	if (S_ISREG(st.st_mode))
 	{
+		/* 生成 ETag：使用 inode 和 mtime，唯一标识文件版本 */
+		char etag[64];
+		snprintf(etag, sizeof(etag), "\"%lx-%lx\"",
+				 (unsigned long)st.st_ino, (unsigned long)st.st_mtime);
+
+		/* If-None-Match：ETag 匹配则返回 304 */
+		const char *if_none_match = get_header_value(req, "If-None-Match");
+		if (if_none_match && strcmp(if_none_match, etag) == 0)
+		{
+			http_send_304_response(bev, protocol, req->keep_alive, etag);
+			return;
+		}
+
+		/* If-Modified-Since：文件未修改则返回 304 */
+		const char *if_modified_since = get_header_value(req, "If-Modified-Since");
+		if (if_modified_since)
+		{
+			struct tm tm_buf;
+			memset(&tm_buf, 0, sizeof(tm_buf));
+			if (strptime(if_modified_since, "%a, %d %b %Y %H:%M:%S GMT", &tm_buf) != NULL)
+			{
+				time_t mod_time = timegm(&tm_buf);
+				if (st.st_mtime <= mod_time)
+				{
+					http_send_304_response(bev, protocol, req->keep_alive, etag);
+					return;
+				}
+			}
+		}
+
 		char *file_type = file_mime_lookup(fs_path);
 		const char *range_header = get_header_value(req, "Range");
 		off_t start = 0;
@@ -31,9 +63,9 @@ static void handle_get_request(const char *fs_path, const char *url_path, char *
 		}
 		int content_length = (int)(end - start + 1);
 		if (is_range)
-			http_send_response_headers(bev, protocol, 206, "Partial Content", file_type, content_length, start, end, st.st_size, req->keep_alive);
+			http_send_response_headers(bev, protocol, 206, "Partial Content", file_type, content_length, start, end, st.st_size, req->keep_alive, etag);
 		else
-			http_send_response_headers(bev, protocol, HTTP_OK, "OK", file_type, st.st_size, 0, st.st_size - 1, st.st_size, req->keep_alive);
+			http_send_response_headers(bev, protocol, HTTP_OK, "OK", file_type, st.st_size, 0, st.st_size - 1, st.st_size, req->keep_alive, etag);
 		http_send_range_file(bev, fs_path, start, (size_t)content_length, protocol);
 	}
 	else if (S_ISDIR(st.st_mode))
