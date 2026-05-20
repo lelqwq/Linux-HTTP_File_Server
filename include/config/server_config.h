@@ -20,6 +20,6 @@ struct server_config
 
 extern struct server_config config;
 
-void load_config(const char *config_file);
+int load_config(const char *config_file);
 
 #endif

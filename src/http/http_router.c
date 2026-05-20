@@ -14,7 +14,7 @@ static void handle_get_request(const char *fs_path, const char *url_path, char *
 	struct stat st;
 	if (stat(fs_path, &st) == -1)
 	{
-		http_send_error_response(bev, protocol, HTTP_NOT_FOUND, "Not Found");
+		http_send_error_response(bev, protocol, HTTP_NOT_FOUND, "Not Found", req->keep_alive);
 		return;
 	}
 	if (S_ISREG(st.st_mode))
@@ -26,24 +26,23 @@ static void handle_get_request(const char *fs_path, const char *url_path, char *
 		int is_range = 0;
 		if (http_parse_range_header(range_header, st.st_size, &start, &end, &is_range) != 0)
 		{
-			http_send_error_response(bev, protocol, 416, "Requested Range Not Satisfiable");
+			http_send_error_response(bev, protocol, 416, "Requested Range Not Satisfiable", req->keep_alive);
 			return;
 		}
 		int content_length = (int)(end - start + 1);
 		if (is_range)
-			http_send_response_headers(bev, protocol, 206, "Partial Content", file_type, content_length, start, end, st.st_size);
+			http_send_response_headers(bev, protocol, 206, "Partial Content", file_type, content_length, start, end, st.st_size, req->keep_alive);
 		else
-			http_send_response_headers(bev, protocol, HTTP_OK, "OK", file_type, st.st_size, 0, st.st_size - 1, st.st_size);
+			http_send_response_headers(bev, protocol, HTTP_OK, "OK", file_type, st.st_size, 0, st.st_size - 1, st.st_size, req->keep_alive);
 		http_send_range_file(bev, fs_path, start, (size_t)content_length, protocol);
 	}
 	else if (S_ISDIR(st.st_mode))
 	{
-		http_send_response_headers(bev, protocol, HTTP_OK, "OK", "text/html; charset=UTF-8", -1, 0, 0, 0);
-		http_send_directory_listing(bev, fs_path, url_path, protocol);
+		http_send_directory_listing(bev, fs_path, url_path, protocol, req->keep_alive);
 	}
 	else
 	{
-		http_send_error_response(bev, protocol, HTTP_FORBIDDEN, "Forbidden");
+		http_send_error_response(bev, protocol, HTTP_FORBIDDEN, "Forbidden", req->keep_alive);
 	}
 }
 
@@ -66,5 +65,5 @@ void http_handle_request(char *method, const char *fs_path, const char *url_path
 			return;
 		}
 	}
-	http_send_error_response(bev, protocol, HTTP_METHOD_NOT_ALLOWED, "Method Not Allowed");
+	http_send_error_response(bev, protocol, HTTP_METHOD_NOT_ALLOWED, "Method Not Allowed", req->keep_alive);
 }

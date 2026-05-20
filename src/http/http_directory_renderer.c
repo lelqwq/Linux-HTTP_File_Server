@@ -1,6 +1,7 @@
 #include "http/http_directory_renderer.h"
 #include "http/http_error.h"
 #include "http/http_responder.h"
+#include "util/logging.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,27 +9,48 @@
 #include <sys/stat.h>
 #include <time.h>
 
-void http_send_directory_listing(struct bufferevent *bev, const char *fs_path, const char *url_path, char *protocol)
+static void evbuffer_add_escaped_html(struct evbuffer *buf, const char *src)
+{
+	if (!buf || !src)
+		return;
+	while (*src)
+	{
+		switch (*src)
+		{
+		case '&':  evbuffer_add(buf, "&amp;", 5); break;
+		case '<':  evbuffer_add(buf, "&lt;", 4); break;
+		case '>':  evbuffer_add(buf, "&gt;", 4); break;
+		case '"':  evbuffer_add(buf, "&quot;", 6); break;
+		default:   evbuffer_add(buf, src, 1); break;
+		}
+		src++;
+	}
+}
+
+void http_send_directory_listing(struct bufferevent *bev, const char *fs_path, const char *url_path, char *protocol, int keep_alive)
 {
 	DIR *dp = opendir(fs_path);
 	if (!dp)
 	{
-		perror("opendir error");
-		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error");
+		LOG_PERROR("opendir");
+		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error", keep_alive);
 		return;
 	}
-	struct evbuffer *out = bufferevent_get_output(bev);
-	if (!out)
+	struct evbuffer *body = evbuffer_new();
+	if (!body)
 	{
 		closedir(dp);
+		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error", keep_alive);
 		return;
 	}
-	evbuffer_add_printf(out,
-						"<html><head><title>Index of %s</title></head>"
-						"<body bgcolor=\"#ffffff\">"
-						"<h1>Index of %s</h1><hr><table>"
-						"<tr><th>Type</th><th>Name</th><th>Size</th><th>Modified</th></tr>",
-						fs_path, fs_path);
+	evbuffer_add_printf(body, "<html><head><title>Index of ");
+	evbuffer_add_escaped_html(body, fs_path);
+	evbuffer_add_printf(body, "</title></head>"
+		"<body bgcolor=\"#ffffff\">"
+		"<h1>Index of ");
+	evbuffer_add_escaped_html(body, fs_path);
+	evbuffer_add_printf(body, "</h1><hr><table>"
+		"<tr><th>Type</th><th>Name</th><th>Size</th><th>Modified</th></tr>");
 
 	struct dirent *entry;
 	char full_path[1024];
@@ -55,11 +77,10 @@ void http_send_directory_listing(struct bufferevent *bev, const char *fs_path, c
 			clean_href[j++] = href[k];
 		}
 		clean_href[j] = '\0';
-		evbuffer_add_printf(out,
-							"<tr><td>D</td><td><a href=\"%s\">%s</a></td>"
-							"<td>%lld</td><td>%s</td></tr>",
-							clean_href, special_entries[i],
-							(long long)st.st_size, modified_time);
+		evbuffer_add_printf(body, "<tr><td>D</td><td><a href=\"");
+		evbuffer_add_escaped_html(body, clean_href);
+		evbuffer_add_printf(body, "\">%s</a></td><td>%lld</td><td>%s</td></tr>",
+			special_entries[i], (long long)st.st_size, modified_time);
 	}
 	while ((entry = readdir(dp)) != NULL)
 	{
@@ -74,7 +95,7 @@ void http_send_directory_listing(struct bufferevent *bev, const char *fs_path, c
 		snprintf(full_path, sizeof(full_path), "%s/%s", fs_path, entry->d_name);
 		if (stat(full_path, &st) == -1)
 		{
-			perror("stat error");
+			LOG_PERROR("stat");
 			continue;
 		}
 		char type_flag = S_ISDIR(st.st_mode) ? 'D' : S_ISREG(st.st_mode) ? '-'
@@ -105,12 +126,25 @@ void http_send_directory_listing(struct bufferevent *bev, const char *fs_path, c
 		}
 		clean_href[j] = '\0';
 
-		evbuffer_add_printf(out,
-							"<tr><td>%c</td><td><a href=\"%s\">%s</a></td>"
-							"<td>%lld</td><td>%s</td></tr>",
-							type_flag, clean_href, entry->d_name,
-							(long long)st.st_size, modified_time);
+		evbuffer_add_printf(body, "<tr><td>%c</td><td><a href=\"", type_flag);
+		evbuffer_add_escaped_html(body, clean_href);
+		evbuffer_add_printf(body, "\">");
+		evbuffer_add_escaped_html(body, entry->d_name);
+		evbuffer_add_printf(body, "</a></td><td>%lld</td><td>%s</td></tr>",
+			(long long)st.st_size, modified_time);
 	}
-	evbuffer_add(out, "</table><hr></body></html>", strlen("</table><hr></body></html>"));
+	evbuffer_add(body, "</table><hr></body></html>", strlen("</table><hr></body></html>"));
 	closedir(dp);
+
+	struct evbuffer *out = bufferevent_get_output(bev);
+	if (!out)
+	{
+		evbuffer_free(body);
+		return;
+	}
+
+	size_t body_len = evbuffer_get_length(body);
+	http_send_response_headers(bev, protocol, HTTP_OK, "OK", "text/html; charset=UTF-8", (int)body_len, 0, 0, 0, keep_alive);
+	evbuffer_add_buffer(out, body);
+	evbuffer_free(body);
 }

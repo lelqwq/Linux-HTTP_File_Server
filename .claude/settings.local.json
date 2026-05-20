@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wsl curl *)",
+      "Bash(wsl bash *)",
+      "PowerShell(wsl -e bash -c \"cd /mnt/c/Users/34068/Project/Linux-HTTP_File_Server && make clean 2>/dev/null; make 2>&1\")",
+      "PowerShell(wsl -e bash -c \"cd /mnt/c/Users/34068/Project/Linux-HTTP_File_Server && bash .claude/skills/run-http-file-server/smoke.sh 2>&1\")"
+    ]
+  }
+}

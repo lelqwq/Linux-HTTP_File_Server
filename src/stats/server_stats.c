@@ -1,5 +1,6 @@
 #include "stats/server_stats.h"
 #include "config/server_config.h"
+#include "util/logging.h"
 #include <time.h>
 #include <stdio.h>
 
@@ -24,7 +25,7 @@ void print_server_stats(void)
     FILE *log_file = fopen(config.log_file, "a");//追加模式
     if (!log_file) 
     {
-        perror("Failed to open stats log file");
+        LOG_PERROR("Failed to open stats log file");
         return;
     }
     // 获取当前时间
