@@ -3,6 +3,6 @@
 
 #include <event2/bufferevent.h>
 
-void http_send_directory_listing(struct bufferevent *bev, const char *fs_path, const char *url_path, char *protocol);
+void http_send_directory_listing(struct bufferevent *bev, const char *fs_path, const char *url_path, char *protocol, int keep_alive);
 
 #endif

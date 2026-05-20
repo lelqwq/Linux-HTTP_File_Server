@@ -1,13 +1,14 @@
 #include "http/http_responder.h"
 #include "http/http_error.h"
 #include "stats/server_stats.h"
+#include "util/logging.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-void http_send_response_headers(struct bufferevent *bev, char *protocol, int code, char *description, char *content_type, int length, off_t start, off_t end, off_t total_size)
+void http_send_response_headers(struct bufferevent *bev, char *protocol, int code, char *description, char *content_type, int length, off_t start, off_t end, off_t total_size, int keep_alive)
 {
 	struct evbuffer *output = bufferevent_get_output(bev);
 	if (!output)
@@ -28,7 +29,7 @@ void http_send_response_headers(struct bufferevent *bev, char *protocol, int cod
 	{
 		evbuffer_add_printf(output, "Content-Length: %d\r\n", length);
 	}
-	evbuffer_add_printf(output, "Connection: close\r\n");
+	evbuffer_add_printf(output, "Connection: %s\r\n", keep_alive ? "keep-alive" : "close");
 	evbuffer_add(output, "\r\n", 2);
 }
 
@@ -37,37 +38,38 @@ void http_send_range_file(struct bufferevent *bev, const char *path, off_t offse
 	int fd = open(path, O_RDONLY);
 	if (fd == -1)
 	{
-		perror("open error");
-		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error");
+		LOG_PERROR("open");
+		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error", 0);
 		return;
 	}
 	struct stat st;
 	if (fstat(fd, &st) == -1)
 	{
-		perror("fstat error");
+		LOG_PERROR("fstat");
 		close(fd);
-		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error");
+		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error", 0);
 		return;
 	}
 	if (offset < 0 || offset >= st.st_size || offset + length > st.st_size)
 	{
-		fprintf(stderr, "Invalid range offset/length\n");
+		LOG_ERROR("Invalid range offset/length (offset=%lld, length=%zu, file_size=%lld)",
+				  (long long)offset, length, (long long)st.st_size);
 		close(fd);
-		http_send_error_response(bev, protocol, 416, "Requested Range Not Satisfiable");
+		http_send_error_response(bev, protocol, 416, "Requested Range Not Satisfiable", 0);
 		return;
 	}
 	struct evbuffer *output = bufferevent_get_output(bev);
 	if (evbuffer_add_file(output, fd, offset, length) == -1)
 	{
-		perror("evbuffer_add_file error");
+		LOG_PERROR("evbuffer_add_file");
 		close(fd);
-		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error");
+		http_send_error_response(bev, protocol, HTTP_INTERNAL_ERROR, "Internal Server Error", 0);
 		return;
 	}
 	atomic_fetch_add(&stats.total_bytes_sent, length);
 }
 
-void http_send_error_response(struct bufferevent *bev, const char *protocol, int code, char *description)
+void http_send_error_response(struct bufferevent *bev, const char *protocol, int code, char *description, int keep_alive)
 {
 	if (!bev)
 		return;
@@ -88,8 +90,9 @@ void http_send_error_response(struct bufferevent *bev, const char *protocol, int
 						"%s %d %s\r\n"
 						"Content-Type: text/html; charset=UTF-8\r\n"
 						"Content-Length: %d\r\n"
-						"Connection: close\r\n\r\n",
-						protocol, code, description, html_len);
+						"Connection: %s\r\n\r\n",
+						protocol, code, description, html_len,
+						keep_alive ? "keep-alive" : "close");
 
 	evbuffer_add(output, html, html_len);
 }

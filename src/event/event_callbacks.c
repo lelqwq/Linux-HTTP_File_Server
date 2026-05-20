@@ -1,7 +1,9 @@
 #include <errno.h>
 #include <stdio.h>
+#include <unistd.h>
 #include "event/event_callbacks.h"
 #include "stats/server_stats.h"
+#include "util/logging.h"
 
 /*
  * cb_client_read — bufferevent 读回调（有数据可读时由 libevent 调用）。
@@ -42,18 +44,18 @@ void cb_client_close(struct bufferevent *p_bev, short events, void *arg)
 	if (events & BEV_EVENT_EOF)
 	{
 		if (config.enable_connection_info)
-			printf("Connection %s:%d closed by peer.\n", ip, ntohs(p_client_addr->sin_port));
+			LOG_INFO("Connection %s:%d closed by peer", ip, ntohs(p_client_addr->sin_port));
 	}
 	else if (events & BEV_EVENT_ERROR)
 	{
 		atomic_fetch_add(&stats.total_errors, 1);
 		if (config.enable_connection_info)
-			printf("Connection %s:%d error: %s\n", ip, ntohs(p_client_addr->sin_port), strerror(errno));
+			LOG_ERROR("Connection %s:%d error: %s", ip, ntohs(p_client_addr->sin_port), strerror(errno));
 	}
 	else if (events & BEV_EVENT_TIMEOUT)
 	{
 		if (config.enable_connection_info)
-			printf("Connection %s:%d timeout.\n", ip, ntohs(p_client_addr->sin_port));
+			LOG_WARN("Connection %s:%d timeout", ip, ntohs(p_client_addr->sin_port));
 	}
 	free(p_client_addr);
 	bufferevent_free(p_bev);
@@ -90,7 +92,17 @@ void cb_listener(struct evconnlistener *p_evlistener, evutil_socket_t fd, struct
 	// 如果启用连接信息，则打印连接信息
 	if (config.enable_connection_info != 0)
 	{
-		printf("New connection from %s:%d\n", client_ip, ntohs(p_client_addr->sin_port));
+		LOG_INFO("New connection from %s:%d", client_ip, ntohs(p_client_addr->sin_port));
+	}
+
+	// 检查最大连接数限制
+	if (config.max_connections > 0 && atomic_load(&stats.current_connections) >= config.max_connections)
+	{
+		if (config.enable_connection_info != 0)
+			LOG_WARN("Connection from %s:%d rejected (max %d)",
+					 client_ip, ntohs(p_client_addr->sin_port), config.max_connections);
+		close(fd);
+		return;
 	}
 
 	// 创建客户端地址拷贝
@@ -105,8 +117,8 @@ void cb_listener(struct evconnlistener *p_evlistener, evutil_socket_t fd, struct
 	// 设置读超时时间
 	struct timeval tv_read_timeout = {config.timeout_seconds, 0};
 	bufferevent_set_timeouts(p_bev, &tv_read_timeout, NULL);
-	// 设置读缓冲区大小
-	bufferevent_setwatermark(p_bev, EV_READ, 0, 4096);
+	// 设置读缓冲区大小（高水位 0 = 无限制，允许大请求头和 Keep-Alive 下缓存多个请求）
+	bufferevent_setwatermark(p_bev, EV_READ, 0, 0);
 	// 启用读事件
 	bufferevent_enable(p_bev, EV_READ);
 	// 增加当前连接数。使用原子操作，避免多线程竞争

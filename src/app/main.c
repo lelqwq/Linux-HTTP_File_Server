@@ -6,6 +6,10 @@
 #include "event/event_callbacks.h"
 #include "config/server_config.h"
 #include "stats/server_stats.h"
+#include "util/logging.h"
+
+// 服务器根目录绝对路径，启动时计算一次，各模块复用
+char server_root_abs_path[PATH_MAX];
 
 // 定时器回调函数，输出服务器状态
 void stats_timer_cb(evutil_socket_t fd, short what, void *arg)
@@ -29,15 +33,18 @@ int main(int argc, char *argv[])
 	char cwd[PATH_MAX];
 	if (getcwd(cwd, sizeof(cwd)) == NULL)
 	{
-		perror("getcwd error");
+		LOG_PERROR("getcwd");
 		return -1;
 	}
 
 	// 初始化服务器统计信息
 	init_server_stats();
 
-	// 加载配置文件
-	load_config("server.conf");
+	// 加载配置文件（失败时使用默认配置继续运行）
+	if (load_config("server.conf") != 0)
+	{
+		LOG_WARN("Using default configuration");
+	}
 
 	// 如果日志文件路径不是绝对路径，则拼接当前工作目录和日志文件路径，放到根目录下
 	if (config.log_file[0] != '/')
@@ -51,7 +58,14 @@ int main(int argc, char *argv[])
 	// 切换工作目录到配置文件中的根目录
 	if (chdir(config.root_dir) == -1)
 	{
-		perror("chdir error");
+		LOG_PERROR("chdir");
+		return -1;
+	}
+
+	// 计算服务器根目录绝对路径（启动时一次，供 dispatch 等模块复用）
+	if (realpath(".", server_root_abs_path) == NULL)
+	{
+		LOG_PERROR("realpath");
 		return -1;
 	}
 

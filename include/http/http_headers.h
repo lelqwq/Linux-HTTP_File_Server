@@ -17,6 +17,7 @@ typedef struct
 {
 	http_header_t headers[MAX_HEADERS];
 	int header_count;
+	int keep_alive; /* 0=close, 1=keep-alive，由 dispatch 根据协议+Connection头设置 */
 } http_request_t;
 
 void parse_http_headers(struct bufferevent *bev, http_request_t *req);
