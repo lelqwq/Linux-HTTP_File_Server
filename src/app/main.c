@@ -9,15 +9,24 @@
 #include "util/logging.h"
 
 // 服务器根目录绝对路径，启动时计算一次，各模块复用
-char server_root_abs_path[PATH_MAX];
+char public_abs_path[PATH_MAX];
 
-// 定时器回调函数，输出服务器状态
-void stats_timer_cb(evutil_socket_t fd, short what, void *arg)
+// 定时器回调函数，输出服务器统计信息
+static void cb_print_stats(evutil_socket_t, short, void *)
 {
-	(void)fd;
-	(void)what;
-	(void)arg;
 	print_server_stats();
+}
+
+// 开启服务器统计信息打印
+static struct event *start_stats_print(struct event_base *p_evbase)
+{
+	// 计时间隔
+	struct timeval tv_stats_timer = {config.stats_timer, 0};
+	// 服务器日志打印事件（-1 表示只能由超时或手动触发）
+	struct event *p_ev_print_stats = event_new(p_evbase, -1, EV_PERSIST, cb_print_stats, NULL);
+	// 开始事件计时
+	event_add(p_ev_print_stats, &tv_stats_timer);
+	return p_ev_print_stats;
 }
 
 int main(int argc, char *argv[])
@@ -29,7 +38,7 @@ int main(int argc, char *argv[])
 	// 忽略SIGPIPE信号，防止向已经关闭的socket写入数据时发生SIGPIPE信号导致进程退出
 	signal(SIGPIPE, SIG_IGN);
 
-	// 获取当前工作目录
+	// 当前进程绝对路径，作为启动时目录
 	char cwd[PATH_MAX];
 	if (getcwd(cwd, sizeof(cwd)) == NULL)
 	{
@@ -55,40 +64,41 @@ int main(int argc, char *argv[])
 		config.log_file[sizeof(config.log_file) - 1] = '\0';
 	}
 
-	// 切换工作目录到配置文件中的根目录
-	if (chdir(config.root_dir) == -1)
+	// 切换到文件目录
+	if (chdir(config.public_dir) == -1)
 	{
 		LOG_PERROR("chdir");
 		return -1;
 	}
 
-	// 计算服务器根目录绝对路径（启动时一次，供 dispatch 等模块复用）
-	if (realpath(".", server_root_abs_path) == NULL)
+	// 计算文件目录绝对路径
+	if (realpath(".", public_abs_path) == NULL)
 	{
 		LOG_PERROR("realpath");
 		return -1;
 	}
 
-	// 创建服务器地址
+	// 服务器地址
 	struct sockaddr_in server_addr;
 	server_addr.sin_addr.s_addr = INADDR_ANY;
 	server_addr.sin_family = AF_INET;
 	server_addr.sin_port = htons(config.port);
+
 	// 创建event_base
 	struct event_base *p_evbase = event_base_new();
-	// 创建统计定时器
-	struct timeval tv_stats_timer = {config.stats_timer, 0};
-	// 创建统计定时器事件
-	struct event *p_ev_stats_timer = event_new(p_evbase, -1, EV_PERSIST, stats_timer_cb, NULL);
-	// 添加统计定时器事件到event_base
-	event_add(p_ev_stats_timer, &tv_stats_timer);
-	// 创建监听器
-	struct evconnlistener *p_ev_listener = evconnlistener_new_bind(p_evbase, cb_listener, (void *)p_evbase, LEV_OPT_CLOSE_ON_FREE | LEV_OPT_REUSEABLE, -1, (const struct sockaddr *)&server_addr, sizeof(server_addr));
+
+	// 开启服务器统计信息打印
+	struct event *p_ev_print_stats = start_stats_print(p_evbase);
+
+	// TCP 监听 + 回调（evconnlistener_new_bind是 TCP 连接事件专用函数）
+	struct evconnlistener *p_ev_listener = evconnlistener_new_bind(p_evbase, cb_TCP_connection, (void *)p_evbase, LEV_OPT_CLOSE_ON_FREE | LEV_OPT_REUSEABLE, -1, (const struct sockaddr *)&server_addr, sizeof(server_addr));
+	
 	// 启动事件循环
 	event_base_dispatch(p_evbase);
-	// 释放监听器
+
+	// 清理资源
 	evconnlistener_free(p_ev_listener);
-	// 释放event_base
 	event_base_free(p_evbase);
+	event_free(p_ev_print_stats);
 	return 0;
 }

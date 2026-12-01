@@ -12,6 +12,6 @@
 
 void cb_read_browser(struct bufferevent *bev, void *arg);
 void cb_client_close(struct bufferevent *bev, short events, void *arg);
-void cb_listener(struct evconnlistener *listener, evutil_socket_t fd, struct sockaddr *sa, int socklen, void *arg);
+void cb_TCP_connection(struct evconnlistener *listener, evutil_socket_t fd, struct sockaddr *sa, int socklen, void *arg);
 
 #endif

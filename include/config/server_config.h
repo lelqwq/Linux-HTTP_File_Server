@@ -7,7 +7,7 @@
 
 struct server_config
 {
-	char root_dir[256];			   // 服务器根目录
+	char public_dir[256];			   // 服务器根目录
 	int port;					   // 监听端口
 	int max_connections;		   // 最大连接数
 	int timeout_seconds;		   // 超时时间

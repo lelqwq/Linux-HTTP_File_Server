@@ -21,6 +21,7 @@ void print_server_stats(void)
     // 如果未启用统计日志，直接返回
     if (!config.enable_stats_logging) 
         return;
+
     // 打开日志文件
     FILE *log_file = fopen(config.log_file, "a");//追加模式
     if (!log_file) 
@@ -28,10 +29,12 @@ void print_server_stats(void)
         LOG_PERROR("Failed to open stats log file");
         return;
     }
+
     // 获取当前时间
     time_t now = time(NULL);
     char time_str[64];
     strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M:%S", localtime(&now));
+    
     // 写入统计信息到日志文件
     fprintf(log_file, "========================================\n");
     fprintf(log_file, "统计时间: %s\n", time_str);

@@ -161,8 +161,8 @@ void http_dispatch_on_read(struct bufferevent *p_bev)
 	}
 
 	// 检测是否存在路径穿越，防止请求路径穿越到其他目录
-	// server_root_abs_path 由 main.c 启动时计算，全局复用
-	ret = path_guard_resolve_under_root(fs_path, server_root_abs_path);
+	// public_abs_path 由 main.c 启动时计算，全局复用
+	ret = path_guard_resolve_under_root(fs_path, public_abs_path);
 	if (ret == -1)
 	{
 		http_send_error_response(p_bev, protocol, 403, "Forbidden", req.keep_alive);
@@ -182,7 +182,7 @@ void http_dispatch_on_read(struct bufferevent *p_bev)
 	// 处理视频播放页面
 	if (video_fs_path[0] != '\0')
 	{
-		ret = path_guard_resolve_under_root(video_fs_path, server_root_abs_path);
+		ret = path_guard_resolve_under_root(video_fs_path, public_abs_path);
 		if (ret == -3)
 		{
 			http_send_error_response(p_bev, protocol, 404, "Video file not found", req.keep_alive);

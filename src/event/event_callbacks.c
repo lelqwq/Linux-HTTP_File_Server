@@ -12,7 +12,7 @@
  *
  * 参数：
  *   p_bev  对应该客户端连接的 bufferevent；
- *   arg    与 cb_client_close 相同，为 cb_listener 里 malloc 的客户端地址副本；本回调未使用。
+ *   arg    与 cb_client_close 相同，为 cb_TCP_connection 里 malloc 的客户端地址副本；本回调未使用。
  *
  * 返回值：无。
  */
@@ -26,13 +26,13 @@ void cb_client_read(struct bufferevent *p_bev, void *arg)
  * cb_client_close — bufferevent 事件回调（连接结束或异常时调用）。
  *
  * 功能：根据 events 区分对端关闭(EOF)、错误(ERROR，含写失败等)、读超时(TIMEOUT)；
- *       按需打印日志、累加 total_errors，释放 cb_listener 中 malloc 的客户端地址副本，
+ *       按需打印日志、累加 total_errors，释放 cb_TCP_connection 中 malloc 的客户端地址副本，
  *       释放 bufferevent，并将 current_connections 减一。
  *
  * 参数：
  *   p_bev  本连接的 bufferevent；
  *   events libevent 事件位，如 BEV_EVENT_EOF / BEV_EVENT_ERROR / BEV_EVENT_TIMEOUT；
- *   arg    必须为 (struct sockaddr_in *)，与 bufferevent_setcb 传入一致，由 cb_listener malloc。
+ *   arg    必须为 (struct sockaddr_in *)，与 bufferevent_setcb 传入一致，由 cb_TCP_connection malloc。
  *
  * 返回值：无。
  */
@@ -63,7 +63,7 @@ void cb_client_close(struct bufferevent *p_bev, short events, void *arg)
 }
 
 /*
- * cb_listener — evconnlistener 在 accept 到新 TCP 连接后的回调。
+ * cb_TCP_connection — evconnlistener 在 accept 到新 TCP 连接后的回调。
  *
  * 功能：从 p_arg 恢复 event_base；解析对端地址并可打印新连接信息；
  *       malloc 拷贝 sockaddr_in 供 cb_client_close 使用；为 fd 创建 bufferevent，
@@ -78,7 +78,7 @@ void cb_client_close(struct bufferevent *p_bev, short events, void *arg)
  *
  * 返回值：无。
  */
-void cb_listener(struct evconnlistener *p_evlistener, evutil_socket_t fd, struct sockaddr *p_sa, int socklen, void *p_arg)
+void cb_TCP_connection(struct evconnlistener *p_evlistener, evutil_socket_t fd, struct sockaddr *p_sa, int socklen, void *p_arg)
 {
 	(void)p_evlistener;
 	(void)socklen;

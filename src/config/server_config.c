@@ -32,9 +32,9 @@ int load_config(const char *config_file)
 		char key[128], value[128];
 		if (sscanf(line, "%127[^=]=%127s", key, value) == 2)
 		{
-			if (strcmp(key, "root_dir") == 0)
+			if (strcmp(key, "public_dir") == 0)
 			{
-				strncpy(config.root_dir, value, sizeof(config.root_dir) - 1);
+				strncpy(config.public_dir, value, sizeof(config.public_dir) - 1);
 			}
 			else if (strcmp(key, "port") == 0)
 			{
